@@ -1,0 +1,1 @@
+# ticketera-lector-qr
