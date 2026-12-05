@@ -5,7 +5,7 @@ const start = document.getElementById('abrir');
 const video = document.getElementById('video');
 const canvas = document.createElement('canvas');
 const context = canvas.getContext('2d', { willReadFrequently: true });
-const ticketPattern = /^EA-[A-F0-9]{32}$/;
+
 let peerOrigin;
 let stream;
 let scanTimer;
@@ -28,13 +28,12 @@ function scan() {
     context.drawImage(video, 0, 0, canvas.width, canvas.height);
     const frame = context.getImageData(0, 0, canvas.width, canvas.height);
     const code = window.jsQR(frame.data, frame.width, frame.height)?.data.trim();
-    if (code && ticketPattern.test(code)) {
+    if (code && code.length <= 1024) {
       stopCamera();
-      status.textContent = 'Entrada le�da. Volv� a la Ticketera para comprobar el resultado.';
+      status.textContent = 'Entrada leída. Volvé a la Ticketera para comprobar el resultado.';
       window.opener.postMessage({ type: 'almafuerte-qr-result', code }, peerOrigin);
       return;
     }
-    if (code) status.textContent = 'Ese QR no corresponde a una entrada de la Ticketera.';
   }
   scanTimer = setTimeout(scan, 140);
 }
@@ -49,19 +48,19 @@ window.addEventListener('message', event => {
 
 start.addEventListener('click', async () => {
   if (!peerOrigin || !window.opener || window.opener.closed) {
-    status.textContent = 'Abr� este lector desde Control de ingreso en la Ticketera.';
+    status.textContent = 'Abrí este lector desde Control de ingreso en la Ticketera.';
     return;
   }
   if (typeof window.jsQR !== 'function') {
-    status.textContent = 'No se pudo cargar el lector. Volv� a la Ticketera e intent� nuevamente.';
+    status.textContent = 'No se pudo cargar el lector. Volvé a la Ticketera e intentá nuevamente.';
     return;
   }
   if (!navigator.mediaDevices?.getUserMedia) {
-    status.textContent = 'Este navegador no ofrece acceso a la c�mara en esta p�gina.';
+    status.textContent = 'Este navegador no ofrece acceso a la cámara en esta página.';
     return;
   }
   start.disabled = true;
-  status.textContent = 'Abriendo c�mara.';
+  status.textContent = 'Abriendo cámara…';
   try {
     const camera = await navigator.mediaDevices.getUserMedia({
       audio: false,
@@ -75,14 +74,14 @@ start.addEventListener('click', async () => {
     video.srcObject = stream;
     video.hidden = false;
     await video.play();
-    status.textContent = 'Apunt� al QR de la entrada.';
+    status.textContent = 'Apuntá al QR de la entrada.';
     scan();
   } catch (error) {
     stopCamera();
     start.disabled = false;
     status.textContent = error.name === 'NotAllowedError'
-      ? 'El navegador no permiti� usar la c�mara. Revis� el permiso de este sitio.'
-      : 'No se pudo abrir la c�mara (' + (error.name || 'error') + ').';
+      ? 'El navegador no permitió usar la cámara. Revisá el permiso de este sitio.'
+      : 'No se pudo abrir la cámara (' + (error.name || 'error') + ').';
   }
 });
 
@@ -95,4 +94,3 @@ window.addEventListener('pagehide', () => {
   stopped = true;
   stopCamera();
 });
-
