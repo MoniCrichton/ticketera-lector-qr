@@ -8,8 +8,8 @@
 <style>
 #aviso { padding: 22px 12px; margin: 14px 0; border: 3px solid #516580; border-radius: 12px; text-align:center; }
 #aviso[data-tipo="habilitada"], #aviso[data-tipo="registrada"] { background:#dcfce7; color:#14532d; border-color:#15803d; }
-#aviso[data-tipo="usada"], #aviso[data-tipo="error"] { background:#fee2e2; color:#7f1d1d; border-color:#b91c1c; }
-#aviso[data-tipo="pago"] { background:#fef3c7; color:#78350f; border-color:#b45309; }
+#aviso[data-tipo="usada"], #aviso[data-tipo="error"], #aviso[data-tipo="invalida"] { background:#fee2e2; color:#7f1d1d; border-color:#b91c1c; }
+#aviso[data-tipo="pago"], #aviso[data-tipo="pago_en_lugar"], #aviso[data-tipo="saldo_pendiente"], #aviso[data-tipo="pago_a_verificar"] { background:#fef3c7; color:#78350f; border-color:#b45309; }
 #resultado { margin:0; font-size:clamp(1.55rem,7vw,2.4rem); }
 #ok { width:100%; font-size:1.25rem; }
 </style>
@@ -19,6 +19,7 @@
   <section id="aviso" aria-live="assertive" aria-atomic="true" hidden>
     <h2 id="resultado"></h2>
     <p id="detalle"></p>
+    <p id="saldo" hidden style="font-size:1.65rem;font-weight:700"></p>
     <button id="ok" type="button" hidden>OK</button>
   </section>
   <button id="abrir" type="button">Abrir cámara</button>
@@ -39,6 +40,10 @@ const labels = {
   registrada: 'Ingreso registrado',
   usada: 'Ingreso ya registrado',
   pago: 'Pendiente de pago',
+  pago_en_lugar: 'Pago en el lugar',
+  saldo_pendiente: 'Saldo pendiente',
+  pago_a_verificar: 'Pago a verificar',
+  invalida: 'Entrada no válida',
   error: 'No se pudo validar la entrada'
 };
 let origin, stream, timer, requestTimer, closed = false;
@@ -48,10 +53,16 @@ function send(type, code) {
   window.opener.postMessage({type, code}, origin);
 }
 
-function display(type, title, detail, nextAction) {
+function display(type, title, detail, nextAction, saldo) {
   aviso.dataset.tipo = type;
   byId('resultado').textContent = title;
   byId('detalle').textContent = detail;
+  const saldoNode = byId('saldo');
+  const showSaldo = ['pago','pago_en_lugar','saldo_pendiente'].includes(type)
+    && typeof saldo === 'number' && Number.isFinite(saldo) && saldo > 0;
+  saldoNode.hidden = !showSaldo;
+  saldoNode.textContent = showSaldo ? 'Saldo: ' + new Intl.NumberFormat('es-AR', {style:'currency',currency:'ARS'}).format(saldo) : '';
+  ok.textContent = nextAction === 'register' ? 'Registrar ingreso' : 'Siguiente QR';
   aviso.hidden = false;
   action = nextAction;
   ok.hidden = !nextAction;
@@ -80,7 +91,15 @@ window.addEventListener('message', event => {
     setTimeout(resume, 850);
     return;
   }
-  display(message.status, labels[message.status], String(message.detail ?? ''), message.status === 'habilitada' ? 'register' : 'scan');
+  const fallbackDetails = {
+    pago: 'Derivar a Tesorería.',
+    pago_en_lugar: 'Derivar a Tesorería para cobrar.',
+    saldo_pendiente: 'Regularizar en Tesorería.',
+    pago_a_verificar: 'Falta confirmar la acreditación. Derivar a Tesorería.',
+    invalida: 'No registrar el ingreso.'
+  };
+  const detail = String(message.detail ?? fallbackDetails[message.status] ?? '');
+  display(message.status, labels[message.status], detail, message.status === 'habilitada' ? 'register' : 'scan', message.saldoPendiente);
 });
 
 function resume() {
