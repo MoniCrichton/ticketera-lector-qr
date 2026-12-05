@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="es-AR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Control de ingreso | Rotary Almafuerte</title>
+<link rel="stylesheet" href="lector.css">
+<style>
+#aviso { padding: 22px 12px; margin: 14px 0; border: 3px solid #516580; border-radius: 12px; text-align:center; }
+#aviso[data-tipo="habilitada"], #aviso[data-tipo="registrada"] { background:#dcfce7; color:#14532d; border-color:#15803d; }
+#aviso[data-tipo="usada"], #aviso[data-tipo="error"] { background:#fee2e2; color:#7f1d1d; border-color:#b91c1c; }
+#aviso[data-tipo="pago"] { background:#fef3c7; color:#78350f; border-color:#b45309; }
+#resultado { margin:0; font-size:clamp(1.55rem,7vw,2.4rem); }
+#ok { width:100%; font-size:1.25rem; }
+</style>
+<main>
+  <h1>Control de ingreso</h1>
+  <p id="estado" role="status">Abrí la cámara para escanear entradas.</p>
+  <section id="aviso" aria-live="assertive" aria-atomic="true" hidden>
+    <h2 id="resultado"></h2>
+    <p id="detalle"></p>
+    <button id="ok" type="button" hidden>OK</button>
+  </section>
+  <button id="abrir" type="button">Abrir cámara</button>
+  <video id="video" autoplay muted playsinline hidden></video>
+  <p><button id="cerrar" type="button">Volver a la Ticketera</button></p>
+</main>
+<script defer src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const video = byId('video');
+const aviso = byId('aviso');
+const ok = byId('ok');
+const canvas = document.createElement('canvas');
+const context = canvas.getContext('2d', {willReadFrequently:true});
+const labels = {
+  habilitada: 'Entrada habilitada',
+  registrada: 'Ingreso registrado',
+  usada: 'Ingreso ya registrado',
+  pago: 'Pendiente de pago',
+  error: 'No se pudo validar la entrada'
+};
+let origin, stream, timer, requestTimer, closed = false;
+let paused = true, previous = '', absentFrames = 0, action = '';
+
+function send(type, code) {
+  window.opener.postMessage({type, code}, origin);
+}
+
+function display(type, title, detail, nextAction) {
+  aviso.dataset.tipo = type;
+  byId('resultado').textContent = title;
+  byId('detalle').textContent = detail;
+  aviso.hidden = false;
+  action = nextAction;
+  ok.hidden = !nextAction;
+  if (nextAction) ok.focus({preventScroll:true});
+}
+
+function ask(type, code) {
+  display('', type === 'almafuerte-qr-register' ? 'Registrando ingreso…' : 'Comprobando entrada…', '', '');
+  clearTimeout(requestTimer);
+  requestTimer = setTimeout(() => display('error', 'Sin respuesta de la Ticketera', 'Volvé a escanear para comprobar el estado.', 'scan'), 20000);
+  send(type, code);
+}
+
+window.addEventListener('message', event => {
+  if (event.source !== window.opener || (origin && event.origin !== origin)) return;
+  const message = event.data;
+  if (message?.type === 'almafuerte-qr-connect' &&
+      /^https:\/\/(?:script\.google\.com|[a-z0-9-]+-script\.googleusercontent\.com)$/.test(event.origin)) {
+    origin = event.origin;
+    send('almafuerte-qr-ready');
+  }
+  if (!origin || message?.type !== 'almafuerte-qr-feedback' || !Object.hasOwn(labels, message.status) || !paused) return;
+  clearTimeout(requestTimer);
+  if (message.status === 'registrada') {
+    display('registrada', labels.registrada, '', '');
+    setTimeout(resume, 850);
+    return;
+  }
+  display(message.status, labels[message.status], String(message.detail ?? ''), message.status === 'habilitada' ? 'register' : 'scan');
+});
+
+function resume() {
+  if (!stream || closed) return;
+  aviso.hidden = true;
+  paused = false;
+  byId('estado').textContent = 'Apuntá al siguiente QR.';
+  clearTimeout(timer);
+  scan();
+}
+
+function scan() {
+  if (!stream || paused) return;
+  if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+    const scale = Math.min(1, 800 / Math.max(video.videoWidth, video.videoHeight));
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const frame = context.getImageData(0, 0, canvas.width, canvas.height);
+    const code = window.jsQR(frame.data, frame.width, frame.height)?.data.trim();
+    if (!code && ++absentFrames >= 3) previous = '';
+    if (code) absentFrames = 0;
+    if (code && code !== previous && code.length <= 1024) {
+      previous = code;
+      paused = true;
+      ask('almafuerte-qr-result', code);
+      return;
+    }
+  }
+  timer = setTimeout(scan, 140);
+}
+
+ok.addEventListener('click', () => {
+  if (action === 'register') ask('almafuerte-qr-register');
+  else resume();
+});
+
+byId('abrir').addEventListener('click', async () => {
+  if (!origin || window.opener?.closed || !window.opener) {
+    byId('estado').textContent = 'Abrí el lector desde Control de ingreso en la Ticketera.';
+    return;
+  }
+  const start = byId('abrir');
+  start.disabled = true;
+  try {
+    if (typeof window.jsQR !== 'function') throw new Error('LectorNoDisponible');
+    const camera = await navigator.mediaDevices.getUserMedia({audio:false, video:{facingMode:{ideal:'environment'}}});
+    if (closed) {
+      camera.getTracks().forEach(track => track.stop());
+      return;
+    }
+    stream = camera;
+    video.srcObject = stream;
+    video.hidden = false;
+    await video.play();
+    start.hidden = true;
+    resume();
+  } catch (error) {
+    stop();
+    start.disabled = false;
+    byId('estado').textContent = error.name === 'NotAllowedError'
+      ? 'Permití usar la cámara en este sitio.'
+      : 'No se pudo iniciar el lector. Volvé a intentarlo.';
+  }
+});
+
+function stop() {
+  clearTimeout(timer);
+  clearTimeout(requestTimer);
+  stream?.getTracks().forEach(track => track.stop());
+  stream = undefined;
+  video.srcObject = null;
+  video.hidden = true;
+}
+byId('cerrar').addEventListener('click', () => {closed = true; stop(); window.close();});
+window.addEventListener('pagehide', () => {closed = true; stop();});
+</script>
