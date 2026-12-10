@@ -10,6 +10,7 @@
 #aviso[data-tipo="habilitada"], #aviso[data-tipo="registrada"] { background:#dcfce7; color:#14532d; border-color:#15803d; }
 #aviso[data-tipo="usada"], #aviso[data-tipo="error"] { background:#fee2e2; color:#7f1d1d; border-color:#b91c1c; }
 #aviso[data-tipo="pago"] { background:#fef3c7; color:#78350f; border-color:#b45309; }
+#codigo-leido { overflow-wrap: anywhere; font-family: monospace; }
 #resultado { margin:0; font-size:clamp(1.55rem,7vw,2.4rem); }
 #ok { width:100%; font-size:1.25rem; }
 </style>
@@ -19,6 +20,7 @@
   <section id="aviso" aria-live="assertive" aria-atomic="true" hidden>
     <h2 id="resultado"></h2>
     <p id="detalle"></p>
+    <p id="codigo-leido" hidden></p>
     <button id="ok" type="button" hidden>OK</button>
   </section>
   <button id="abrir" type="button">Abrir cámara</button>
@@ -52,6 +54,10 @@ function display(type, title, detail, nextAction) {
   aviso.dataset.tipo = type;
   byId('resultado').textContent = title;
   byId('detalle').textContent = detail;
+  const codigoLeido = byId('codigo-leido');
+  const codigoEntrada = previous.match(/\bEA-[0-9a-f]{32}\b/i)?.[0];
+  codigoLeido.hidden = !codigoEntrada;
+  codigoLeido.textContent = codigoEntrada ? `Entrada ${codigoEntrada.toUpperCase()}` : '';
   aviso.hidden = false;
   action = nextAction;
   ok.hidden = !nextAction;
